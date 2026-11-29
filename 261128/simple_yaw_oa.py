@@ -13,7 +13,7 @@ class SimpleYawObstacleAvoider(Node):
 
         self.cmd_pub = self.create_publisher(TwistStamped, '/cmd_vel', 10)
         self.scan_sub = self.create_subscription(LaserScan, '/scan', self.scan_callback, 10)
-        self.odom_sub = self.create_subscription(Odometry, '/odom', self.scan_callback, 10)
+        self.odom_sub = self.create_subscription(Odometry, '/odom', self.odom_callback, 10)
 
         self.state = "MOVE"
 
@@ -48,7 +48,7 @@ class SimpleYawObstacleAvoider(Node):
 
             if abs(angle_diff) > self.yaw_tolerance:
                 ts.twist.linear.x = 0.0
-                ts.twist.angular.z = self.angular_speed * (1 if angle_diff > self.rotation_angle)
+                ts.twist.angular.z = self.angular_speed * (1 if angle_diff > 0 else -1)
             else:
                 self.state = "MOVE"
 
