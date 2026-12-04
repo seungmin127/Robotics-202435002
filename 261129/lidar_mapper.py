@@ -4,7 +4,6 @@ from sensor_msgs.msg import LaserScan
 from tf2_geometry_msgs import PointStamped
 from visualization_msgs.msg import Marker, MarkerArray
 import tf2_ros
-from rclpy.duration import Duration
 import math
 
 
@@ -21,8 +20,26 @@ class LidarMapper(Node):
         self.points = []
 
     def scan_callback(self, msg: LaserScan):
-        lidar_scan = [distance for distance in msg.ranges[:] if math.isfinite(distance)]
-        
+        for i, r in enumerate(msg.ranges):
+            if not math.isfinite(r):
+                continue  
+            angle = msg.angle_min + i * msg.angle_increment
+
+            point = PointStamped()
+            point.header.frame_id = msg.header.frame_id  
+            point.header.stamp = rclpy.time.Time().to_msg()  
+            point.point.x = r * math.cos(angle)
+            point.point.y = r * math.sin(angle)
+            point.point.z = 0.0
+
+            try:
+                transformed = self.tf_buffer.transform(point, 'hello_odom')
+            except Exception as e:
+                self.get_logger().warn(f"TF not ready: {e}")
+                return
+            self.points.append(transformed.point)
+
+        self.points = self.points[-2000:]  
         self.publish_markers()
 
     def publish_markers(self):
@@ -31,7 +48,7 @@ class LidarMapper(Node):
         for i, p in enumerate(self.points[-2000:]):
 
             marker = Marker()
-            marker.header.frame_id = "odom"
+            marker.header.frame_id = "hello_odom"
             marker.header.stamp = self.get_clock().now().to_msg()
             marker.ns = "lidar_points"
             marker.id = i
