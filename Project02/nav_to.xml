@@ -1,0 +1,81 @@
+<!--
+  Project #2 nav_to.xml (v4) - navigate_to_pose_w_replanning_and_recovery.xml 기반.
+  주행 부분(1Hz 재계획 + 응급처치)은 원본 그대로, 큰 복구 부분을 두 가지로 나눴다.
+    1) LocalizationRecovery : 시작 위치가 지도 밖/장애물 안 (203, 205) -> 바로 위치 재추정
+    2) ObstacleRecovery     : 경로 없음(200, 207, 208) 또는 주행 실패(컨트롤러 에러)
+                              -> 1차 지도 정리 + 1초 대기(지도 재갱신), 2차 후진, 3차 위치 재추정
+       (NavFn 플래너는 시작점이 벽 안이어도 205가 아니라 208을 내므로,
+        장애물 복구로 해결되지 않으면 마지막에 위치가 틀린 것으로 본다)
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+
+      <!-- ① 주행: 원본과 동일 -->
+      <PipelineSequence name="NavigateWithReplanning">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <Sequence>
+              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+          </Sequence>
+        </RecoveryNode>
+      </PipelineSequence>
+
+      <!-- ② 복구: 실패 원인에 맞는 가지 하나만 실행 -->
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <Fallback name="SelectRecoveryByCause">
+
+          <!-- 1. 위치 추정 실패가 확실한 경우 -->
+          <Sequence name="LocalizationRecovery">
+            <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="203;205"/>
+            <SubTree ID="Relocalize" _autoremap="true"/>
+          </Sequence>
+
+          <!-- 2. 장애물을 만난 경우: 경로가 안 나오거나, 경로를 따라가지 못함 -->
+          <Sequence name="ObstacleRecovery">
+            <Fallback name="IsObstacleFailure">
+              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+              <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            </Fallback>
+            <RoundRobin name="ObstacleActions">
+              <Sequence name="ClearAndWait">
+                <ClearEntireCostmap name="ClearGlobalCostmap-Obstacle" service_name="global_costmap/clear_entirely_global_costmap"/>
+                <Wait wait_duration="1.0"/>
+              </Sequence>
+              <Sequence name="BackOff">
+                <ClearCostmapAroundRobot name="ClearAroundRobot" reset_distance="1.0" service_name="local_costmap/clear_around_local_costmap"/>
+                <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_error_code}"/>
+              </Sequence>
+              <SubTree ID="Relocalize" _autoremap="true"/>
+            </RoundRobin>
+          </Sequence>
+
+        </Fallback>
+      </ReactiveFallback>
+
+    </RecoveryNode>
+  </BehaviorTree>
+
+  <!-- 위치 재추정: AMCL 입자를 지도 전체에 다시 뿌리고, 두 바퀴 돌며 수렴시킨 뒤 지도를 정리 -->
+  <BehaviorTree ID="Relocalize">
+    <Sequence name="RelocalizeSteps">
+      <ReinitializeGlobalLocalization service_name="reinitialize_global_localization"/>
+      <Spin spin_dist="12.56" time_allowance="30.0" error_code_id="{spin_error_code}"/>
+      <ClearEntireCostmap name="ClearGlobalCostmap-Relocalize" service_name="global_costmap/clear_entirely_global_costmap"/>
+      <ClearEntireCostmap name="ClearLocalCostmap-Relocalize" service_name="local_costmap/clear_entirely_local_costmap"/>
+    </Sequence>
+  </BehaviorTree>
+</root>
