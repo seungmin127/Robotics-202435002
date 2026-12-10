@@ -389,8 +389,6 @@ Nav2 상태를 한 화면에서 보도록 RViz 화면 구성을 저장한 파일
 ## 9. 실행 순서와 연결 구조
 
 ```bash
-export TURTLEBOT3_MODEL=burger      # 스폰 파일이 이 환경 변수를 읽음
-
 # 터미널 1 : 월드 + 로봇
 ros2 launch 9_navigation my_nav_world.launch.py
 
