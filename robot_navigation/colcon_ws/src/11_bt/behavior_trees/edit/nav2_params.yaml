@@ -1,0 +1,2 @@
+default_nav_to_pose_bt_xml: "$HOME/robot_navigation/colcon_ws/src/11_bt/behavior_trees/edit/nav_to.xml"
+default_nav_through_poses_bt_xml: "$HOME/robot_navigation/colcon_ws/src/11_bt/behavior_trees/edit/nav_thru.xml"
